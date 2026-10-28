@@ -34,26 +34,28 @@ class RMSNorm(nn.Module):
         '''
         super().__init__()
         self.eps = eps
-        # TODO: Implement __init__
-
-        # TODO: Initialize the learnable scale
-        self.weight = NotImplementedError
-        raise NotImplementedError # Remove once implemented
+        # TODO (SOLVED): Initialize the learnable scale
+        self.weight = nn.Parameter(torch.ones(d_model))   # learnable g, shape (d_model,)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         '''
         Forward pass for the RMSNorm.
         Args:
-            x (torch.Tensor): Input tensor, shape (..., d_model)
+            x (torch.Tensor): Input tensor, shape (..., d_model). It almost always has shape (N, T, d_model)
         Returns:
             x (torch.Tensor): Normalized tensor of the same shape
         '''
-        # TODO: Implement forward
-        # Step 1: Compute the root mean square over the last dimension in float32, keeping the dimension
-        # Step 2: Divide the input by it, then cast back to the input dtype
-        # Step 3: Apply the learnable scale
-        raise NotImplementedError # Remove once implemented
+        # TODO (SOLVED): Implement forward
+        in_dtype = x.dtype
+        x32 = x.float() # avoid fp16 overflow in x^2
 
+        # Step 1: Compute the root mean square over the last dimension (the d_model components) in float32, keeping the dimension
+        ms = x32.pow(2).mean(dim=-1, keepdim=True)
+        # Step 2: Divide the input by it, then cast back to the input dtype
+        x_norm = (x32 * torch.rsqrt(ms + self.eps)).to(in_dtype)
+
+        # Step 3: Apply the learnable scale
+        return x_norm * self.weight
 ## -------------------------------------------------------------------------------------------------
 
 def create_norm(norm_type: str, d_model: int) -> nn.Module:

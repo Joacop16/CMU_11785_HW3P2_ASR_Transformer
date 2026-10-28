@@ -1,5 +1,6 @@
 import torch.nn as nn
 import torch
+
 from typing import Tuple, Optional
 from .attention import MultiHeadAttention
 from .norms import create_norm
@@ -58,11 +59,9 @@ class SelfAttentionLayer(nn.Module):
             qk_norm  (bool): Whether to normalize the queries and keys before scoring.
         '''
         super().__init__()
-        self.mha = NotImplementedError
-        self.norm = NotImplementedError
-        self.dropout = NotImplementedError
-        raise NotImplementedError
-
+        self.mha = MultiHeadAttention(d_model, num_heads, dropout, rope, qk_norm)        
+        self.norm = create_norm(norm_type, d_model)
+        self.dropout = nn.Dropout(dropout)
 
     def forward(self, x: torch.Tensor, key_padding_mask: Optional[torch.Tensor] = None, attn_mask: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
         '''
@@ -76,10 +75,13 @@ class SelfAttentionLayer(nn.Module):
             x (torch.Tensor): Output tensor, shape (batch_size, seq_len, d_model)
             mha_attn_weights (torch.Tensor): Attention weights, shape (batch_size, seq_len, seq_len)
         '''
-        x, mha_attn_weights = NotImplementedError, NotImplementedError
-        raise NotImplementedError
+        residual = x #a saved copy of the input x, taken before the sublayer changes it.
+        x = self.norm(x) #This normalizes each token independently
+        x, mha_attn_weights = self.mha(x, x, x, key_padding_mask=key_padding_mask, attn_mask=attn_mask) #The queries, keys, and values are all derived from the same sequence, this is why we use self.mha(x, x, x, ...)
+        x = residual + self.dropout(x)
 
-## -------------------------------------------------------------------------------------------------
+        return x, mha_attn_weights
+    ## -------------------------------------------------------------------------------------------------
 class CrossAttentionLayer(nn.Module):
     '''
     Pre-LN Decoder Sub-Layer 2.
@@ -112,10 +114,9 @@ class CrossAttentionLayer(nn.Module):
             qk_norm  (bool): Whether to normalize the queries and keys before scoring.
         '''
         super().__init__()
-        self.mha = NotImplementedError
-        self.norm = NotImplementedError
-        self.dropout = NotImplementedError
-        raise NotImplementedError
+        self.mha = MultiHeadAttention(d_model, num_heads, dropout, None, qk_norm)        
+        self.norm = create_norm(norm_type, d_model)
+        self.dropout = nn.Dropout(dropout)
 
     def forward(self, x: torch.Tensor, y: torch.Tensor, key_padding_mask: Optional[torch.Tensor] = None, attn_mask: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
         '''
@@ -131,8 +132,12 @@ class CrossAttentionLayer(nn.Module):
             x (torch.Tensor): Output tensor, shape (batch_size, dec_seq_len, d_model)
             mha_attn_weights (torch.Tensor): Attention weights, shape (batch_size, dec_seq_len, enc_seq_len)
         '''
-        x, mha_attn_weights = NotImplementedError, NotImplementedError
-        raise NotImplementedError
+        residual = x #a saved copy of the input x, taken before the sublayer changes it.
+        x = self.norm(x) #This normalizes each token independently
+        x, mha_attn_weights = self.mha(x, y, y, key_padding_mask=key_padding_mask, attn_mask=attn_mask) #The queries, keys, and values are all derived from the same sequence, this is why we use self.mha(x, x, x, ...)
+        x = residual + self.dropout(x)
+
+        return x, mha_attn_weights
 
 ## -------------------------------------------------------------------------------------------------
 class SwiGLU(nn.Module):
@@ -163,13 +168,13 @@ class SwiGLU(nn.Module):
             d_ff    (int): The dimension of the equivalent feedforward network.
         '''
         super().__init__()
-        # TODO: Implement __init__
 
-        # TODO: Initialize the three projections
-        self.gate_proj = NotImplementedError
-        self.up_proj   = NotImplementedError
-        self.down_proj = NotImplementedError
-        raise NotImplementedError # Remove once implemented
+        # TODO (SOLVED): Initialize the three projections
+        d_hidden = (2 * d_ff) // 3
+        self.gate_proj = nn.Linear(d_model, d_hidden, bias=False)
+        self.up_proj   = nn.Linear(d_model, d_hidden, bias=False)
+        self.down_proj = nn.Linear(d_hidden, d_model, bias=False)
+
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         '''
@@ -181,8 +186,8 @@ class SwiGLU(nn.Module):
             x (torch.Tensor): Output tensor, shape (batch_size, seq_len, d_model)
         '''
         # TODO: Implement forward
-        raise NotImplementedError # Remove once implemented
-
+        return self.down_proj(torch.nn.functional.silu(self.gate_proj(x)) * self.up_proj(x))
+    
 ## -------------------------------------------------------------------------------------------------
 class FeedForwardLayer(nn.Module):
     '''
@@ -221,10 +226,13 @@ class FeedForwardLayer(nn.Module):
         if ffn_type not in ['swiglu', 'gelu']:
             raise ValueError("ffn_type must be 'swiglu' or 'gelu'")
 
-        self.ffn = NotImplementedError
-        self.norm = NotImplementedError
-        self.dropout = NotImplementedError
-        raise NotImplementedError
+        if ffn_type == 'gelu': 
+            self.ffn = nn.Sequential(nn.Linear(d_model, d_ff), nn.GELU(), nn.Dropout(dropout), nn.Linear(d_ff, d_model))
+        else: 
+            self.ffn = SwiGLU(d_model, d_ff) # 'swiglu'
+
+        self.norm = create_norm(norm_type, d_model)
+        self.dropout = nn.Dropout(dropout)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         '''
@@ -235,6 +243,8 @@ class FeedForwardLayer(nn.Module):
         Returns:
             x (torch.Tensor): Output tensor, shape (batch_size, seq_len, d_model)
         '''
-        x = NotImplementedError
-        raise NotImplementedError
+        residual = x
+        x = self.norm(x)
+        x = self.dropout(self.ffn(x))
+        return residual + x
 

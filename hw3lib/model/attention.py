@@ -3,9 +3,9 @@ import torch
 from typing import Tuple, Optional
 from .norms import RMSNorm
 from .positional_encoding import RotaryPositionalEncoding
-
+import math
 '''
-TODO: Implement this Module.
+TODO (SOLVED): Implement this Module.
 
 This file contains the multi-head attention used by the transformer sublayers:
 
@@ -61,17 +61,14 @@ class MultiHeadAttention(nn.Module):
         self.q_norm    = RMSNorm(self.head_dim) if qk_norm else None
         self.k_norm    = RMSNorm(self.head_dim) if qk_norm else None
 
-        # TODO: Implement __init__
+        # TODO (SOLVED): Initialize the dropout applied to the attention weights
+        self.dropout  = nn.Dropout(dropout)
 
-        # TODO: Initialize the dropout applied to the attention weights
-        self.dropout  = NotImplementedError
-
-        # TODO: Initialize the projections, each embed_dim -> embed_dim
-        self.q_proj   = NotImplementedError
-        self.k_proj   = NotImplementedError
-        self.v_proj   = NotImplementedError
-        self.out_proj = NotImplementedError
-        raise NotImplementedError # Remove once implemented
+        # TODO (SOLVED): Initialize the projections, each embed_dim -> embed_dim
+        self.q_proj   = nn.Linear(embed_dim, embed_dim)
+        self.k_proj   = nn.Linear(embed_dim, embed_dim)
+        self.v_proj   = nn.Linear(embed_dim, embed_dim)
+        self.out_proj = nn.Linear(embed_dim, embed_dim)
 
     def forward(self, query: torch.Tensor, key: torch.Tensor, value: torch.Tensor,
                 key_padding_mask: Optional[torch.Tensor] = None,
@@ -93,34 +90,43 @@ class MultiHeadAttention(nn.Module):
         # TODO: Implement forward
 
         # TODO: Project the inputs
-        q = NotImplementedError
-        k = NotImplementedError
-        v = NotImplementedError
+        q = self.q_proj(query)
+        k = self.k_proj(key)
+        v = self.v_proj(value)
 
         # TODO: Reshape for multiple heads
-        q = NotImplementedError
-        k = NotImplementedError
-        v = NotImplementedError
+        q = self._split_heads(q)
+        k = self._split_heads(k)
+        v = self._split_heads(v)
 
         # TODO: Apply QK-Norm and rotary embeddings to the queries and keys, if enabled
+        if self.q_norm is not None: q = self.q_norm(q) #Python uses .forward implicitely
+        if self.k_norm is not None: k = self.k_norm(k)
+        if self.rope is not None:
+            q, k = self.rope(q, k) 
 
         # TODO: Combine the padding and attention masks
-        mask = NotImplementedError
+        mask = self._merge_masks(key_padding_mask, attn_mask, query.size(0), query.size(1), key.size(1))
 
         # TODO: Score, mask, normalize and apply dropout to get the attention weights
+        scores = q @ k.transpose(-2, -1) / math.sqrt(self.head_dim)
+        if mask is not None: scores = scores.masked_fill(mask, float('-inf')) #masked_fill is a python function that returns a copy of scores where every position with True.
+        attn_weights = self.dropout(torch.softmax(scores, dim=-1))   # (N, H, L, S)
+            
         # Scale the scores by the square root of head_dim before masking
-        attn_weights = NotImplementedError
+        scores = scores / math.sqrt(self.head_dim) 
 
         # TODO: Apply the attention weights to the values
-        attn_output = NotImplementedError
+        attn_output = attn_weights @ v  # (N, H, L, d)
 
         # TODO: Merge the heads
-        attn_output = NotImplementedError
+        attn_output = self._concat_heads(attn_output) # (N, L, E)
 
         # TODO: Final projection, and average the attention weights over the heads
-        output = NotImplementedError
-        raise NotImplementedError # Remove once implemented
+        output = self.out_proj(attn_output)
 
+        return output, attn_weights.mean(dim=1)
+    
     def _merge_masks(self, key_padding_mask: Optional[torch.Tensor],
                      attn_mask: Optional[torch.Tensor], N: int, L: int, S: int) -> Optional[torch.Tensor]:
         '''
@@ -135,8 +141,30 @@ class MultiHeadAttention(nn.Module):
             Optional[torch.Tensor]: The combined mask, broadcastable to
                                     (N, num_heads, L, S), or None if both were None.
         '''
-        # TODO: Implement _merge_masks
-        raise NotImplementedError # Remove once implemented
+        # TODO (SOLVED): Implement _merge_masks
+        # Expand masks for broadcasting against (N, num_heads, L, S)
+        key_mask       = None
+        attention_mask = None
+
+        if key_padding_mask is not None:
+            # (N, S) -> (N, 1, 1, S)
+            key_mask = key_padding_mask.bool()[:, None, None, :]
+
+        if attn_mask is not None:
+            # (L, S) -> (1, 1, L, S)
+            attention_mask = attn_mask.bool()[None, None, :, :]
+
+        # Combine masks: a position is ignored if EITHER mask says so
+        if key_mask is None and attention_mask is None:
+            combined_mask = None
+        elif key_mask is None:
+            combined_mask = attention_mask
+        elif attention_mask is None:
+            combined_mask = key_mask
+        else:
+            combined_mask = key_mask | attention_mask  # broadcasts to (N, 1, L, S)
+
+        return combined_mask
 
     def _split_heads(self, x: torch.Tensor) -> torch.Tensor:
         '''
@@ -146,8 +174,9 @@ class MultiHeadAttention(nn.Module):
         Returns:
             torch.Tensor: Reshaped tensor. shape: (N, num_heads, L, head_dim)
         '''
-        # TODO: Implement _split_heads
-        raise NotImplementedError # Remove once implemented
+        # TODO (SOLVED): Implement _split_heads
+        N, L, _ = x.shape
+        return x.reshape(N, L, self.num_heads, self.head_dim).transpose(1, 2)
 
     def _concat_heads(self, x: torch.Tensor) -> torch.Tensor:
         '''
@@ -157,5 +186,6 @@ class MultiHeadAttention(nn.Module):
         Returns:
             torch.Tensor: Reshaped tensor. shape: (N, L, embed_dim)
         '''
-        # TODO: Implement _concat_heads
-        raise NotImplementedError # Remove once implemented
+        # TODO (SOLVED): Implement _concat_heads
+        N, _, L, _ = x.shape
+        return x.transpose(1, 2).reshape(N, L, self.num_heads*self.head_dim)

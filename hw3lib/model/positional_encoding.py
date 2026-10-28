@@ -43,10 +43,29 @@ class PositionalEncoding(nn.Module):
             d_model (int): The dimension of the model.
             max_len (int): The maximum length of the input sequence.
         """
-        # TODO: Implement create_pe_table
-        raise NotImplementedError # Remove once implemented
-        pe = NotImplementedError
+        # TODO (SOLVED): Implement create_pe_table
+        T = max_len
+        d = d_model
+        pe = torch.zeros(T, d)
+        for i in range(d):
+            for j in range(T):
+                if i%2 == 0: pe[j, i] = math.sin(j / (10000 ** (i / d)))
+                else: pe[j,i] = pe[j, i] = math.cos(j / (10000 ** ((i - 1) / d)))
+
+        # # Even numbers 2i = 0, 2, 4, ..., d_model-2: (d_model/2,)
+        # two_i = torch.arange(0, d_model, 2, dtype=torch.float32)
+        # # The exponent step: 1 / 10000^(2i/d) Rewritten as exp(-(2i/d) * ln(10000)) because a^(-x) = e^(-x ln a).
+        # # Same as: 1.0 / (10000 ** (two_i / d_model))
+        # div_term = torch.exp(-two_i * math.log(10000.0) / d_model)   # (d_model/2,)
+
+        # # angles[t, i] = t / 10000^(2i/d): (max_len, d_model/2)
+        # angles = position * div_term
+        # pe = torch.zeros(max_len, d_model)
+        # pe[:, 0::2] = torch.sin(angles)   # even columns: sin
+        # pe[:, 1::2] = torch.cos(angles)   # odd columns: cos
+
         # Register as buffer to save with model state
+        pe = pe.unsqueeze(0) # (1, max_len, d_model)
         self.register_buffer('pe', pe)
         
 
@@ -60,15 +79,14 @@ class PositionalEncoding(nn.Module):
         Errors:
             - ValueError: If sequence length exceeds maximum length 
         """
-        # TODO: Implement forward
+        # TODO (SOLVED): Implement forward
         # Step 1: Get sequence length from input tensor
-        seq_len = NotImplementedError
+        seq_len = x.size(1) # T
         # Step 2: Verify sequence length doesn't exceed maximum length, raise error if it does
         if seq_len > self.pe.size(1):
             raise ValueError(f"Sequence length {seq_len} exceeds the maximum length {self.pe.size(1)}")
         # Step 3: Add positional encodings to input
-        raise NotImplementedError # Remove once implemented
-
+        return x + self.pe[:,:seq_len, :] #x has size 
 ## -------------------------------------------------------------------------------------------------
 
 class RotaryPositionalEncoding(nn.Module):
@@ -96,16 +114,24 @@ class RotaryPositionalEncoding(nn.Module):
         Args:
             head_dim (int): The dimension of each attention head.
             max_len  (int): The maximum length of the input sequence.
-            base   (float): The base of the geometric progression of wavelengths.
+            base   (float): The base of the geometric progression of wavelengths. 
         """
-        # TODO: Implement create_rope_table
+        # TODO (SOLVED): Implement create_rope_table
         # Step 1: Compute the inverse frequencies for the head_dim//2 pairs
+        inv_freq = 1.0 / (base ** (torch.arange(0, head_dim, 2, dtype=torch.float32) / head_dim)) 
+
         # Step 2: Take the outer product with the positions to get the angles
+        positions = torch.arange(max_len, dtype=torch.float32) #Gives the integers $m = 0, 1, \dots, \text{max\_len}-1$. Each is a token’s index in the sequence.
+        angles = torch.outer(positions, inv_freq) #Gives gives $\theta_i = \text{base}^{-2i/d}$, one per coordinate pair, shape (head_dim/2,)
+
         # Step 3: Widen the angles to head_dim so each pair shares an angle, then take cos and sin
-        raise NotImplementedError # Remove once implemented
-        cos = NotImplementedError
-        sin = NotImplementedError
+        angles = torch.cat([angles, angles], dim=-1)    # (max_len, head_dim)
+        cos = torch.cos(angles)
+        sin = torch.sin(angles)
+
         # Register as buffers to save with model state
+        cos = cos[None, None, :, :] #shape (1, 1, max_len, head_dim)
+        sin = sin[None, None, :, :]
         self.register_buffer('cos', cos)
         self.register_buffer('sin', sin)
 
@@ -119,8 +145,11 @@ class RotaryPositionalEncoding(nn.Module):
         Returns:
             torch.Tensor: Rotated tensor of the same shape
         """
-        # TODO: Implement rotate_half
-        raise NotImplementedError # Remove once implemented
+        # TODO (SOLVED): Implement rotate_half
+        half = x.size(-1) // 2
+        x1 = x[..., :half]
+        x2 = x[..., half:]
+        return torch.cat([-x2, x1], dim=-1)
 
     def forward(self, q: torch.Tensor, k: torch.Tensor, offset: int = 0):
         """
@@ -135,12 +164,16 @@ class RotaryPositionalEncoding(nn.Module):
         Errors:
             - ValueError: If sequence length exceeds maximum length
         """
-        # TODO: Implement forward
+        # TODO (SOLVED): Implement forward
         # Step 1: Get sequence length from the query tensor
-        seq_len = NotImplementedError
+        seq_len = q.size(2) 
         # Step 2: Verify sequence length doesn't exceed maximum length, raise error if it does
         if offset + seq_len > self.cos.size(2):
             raise ValueError(f"Sequence length {offset + seq_len} exceeds the maximum length {self.cos.size(2)}")
         # Step 3: Slice the cos and sin tables to the positions in use
+        cos = self.cos[:, :, offset:offset + seq_len, :] #Remember that offset is the first position.
+        sin = self.sin[:, :, offset:offset + seq_len, :]
         # Step 4: Rotate q and k, where rotating x is  x * cos + self.rotate_half(x) * sin
-        raise NotImplementedError # Remove once implemented
+        q_rot = q * cos + self.rotate_half(q) * sin 
+        k_rot = k * cos + self.rotate_half(k) * sin
+        return q_rot, k_rot

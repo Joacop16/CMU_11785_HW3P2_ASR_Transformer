@@ -1,7 +1,7 @@
 import torch
 
 ''' 
-TODO: Implement this function.
+TODO (SOLVED): Implement this function.
 
 Specification:
 - Function should create a padding mask that identifies padded positions in the input
@@ -24,10 +24,14 @@ def PadMask(padded_input, input_lengths):
         Boolean mask tensor with shape (N, T).
     """
     # TODO: Implement PadMask
-    raise NotImplementedError # Remove once implemented
-
+    N, T = padded_input.shape[0], padded_input.shape[1]
+    positions = torch.arange(T, device=padded_input.device)            # (T,)
+    lengths = input_lengths.to(padded_input.device).unsqueeze(1)       # (N, 1)
+    return positions.unsqueeze(0) >= lengths  # (N, T). Unsqueeze adds a new dimension of size 1 at a specified index position in a tensor or array without changing the underlying data. 
+    #Here we are comparing a (1,T) object with a (N,1) creating a (T,N)
+    #[n, t] is exactly the question “is position t at or beyond sequence n’s length?”, which is the definition of padding.
 ''' 
-TODO: Implement this function.
+TODO (SOLVED): Implement this function.
 
 Specification:
 - Function should create a causal mask for self-attention
@@ -46,5 +50,7 @@ def CausalMask(padded_input):
     Returns:
         Boolean mask tensor with shape (T, T).
     """
-    raise NotImplementedError
-
+    T = padded_input.shape[1]
+    idx = torch.arange(T, device=padded_input.device)
+    return idx.unsqueeze(0) > idx.unsqueeze(1)  # (T, T)
+    #Entry [i, j] answers: “may position i look at position j?”. Rule: i may look at j only if j <= i (itself and the past). So it’s masked when j > i.

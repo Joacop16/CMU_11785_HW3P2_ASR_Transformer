@@ -164,8 +164,47 @@ class SequenceGenerator:
         if self.max_length < x.size(1):
             raise ValueError("max_length must be >= input sequence length")
         
-        # TODO: Implement greedy search
-        raise NotImplementedError # Remove once implemented
+        batch_size = x.size(0)
+
+        # ---------- State ----------
+        # scores[b] accumulates log P(y_1..y_t | prompt) for sequence b.
+        scores = torch.zeros(batch_size, device=x.device)
+        # finished[b] becomes True once sequence b has emitted EOS.
+        finished = torch.zeros(batch_size, dtype=torch.bool, device=x.device)
+
+        # ---------- Decoding loop ----------
+        # max_length counts the prompt too, so we can generate at most (max_length - prompt_length) new tokens.
+        for _ in range(self.max_length - x.size(1)):
+
+            # Early stopping: every sequence already produced EOS.
+            if finished.all():
+                break
+
+            # 1) Ask the model for next-token logits given everything so far.
+            logits = self.score_fn(x)                                    # (B, V)
+
+            # 2) Penalize tokens that already appear in the sequence (no-op when repeat_penalty == 1.0).
+            logits = self._apply_repeat_penalty(logits, x, repeat_penalty)
+
+            # 3) Temperature scaling, then normalize to log-probabilities. log_probs[b, v] = log softmax(logits / T)[b, v]
+            log_probs = torch.log_softmax(logits / temperature, dim=-1)  # (B, V)
+
+            # 4) Greedy choice: the most probable token for each sequence.
+            next_tokens = log_probs.argmax(dim=-1)                       # (B,)
+
+            # 5) Log-prob of the chosen token. gather picks log_probs[b, next_tokens[b]]. unsqueeze/squeeze convert (B,) to (B,1) for gather and back.
+            token_scores = log_probs.gather(1, next_tokens.unsqueeze(1)).squeeze(1)  # (B,)
+
+            # 6) Add the score only for unfinished sequences. Finished ones keep their frozen score, so tokens generated after EOS don't count.
+            scores = torch.where(finished, scores, scores + token_scores)
+
+            # 7) Append the new token to every row. Finished rows also get a (meaningless) token; post_process_sequence truncates after EOS later.
+            x = torch.cat([x, next_tokens.unsqueeze(1)], dim=1)          # (B, L+1)
+
+            # 8) Mark sequences that just produced EOS.
+            finished = finished | (next_tokens == self.tokenizer.eos_id) # we are redefining the boolean finished in terms of an or, if it was true (it had an EOS before, it keeps as true), if not, it keeps running.
+
+        return x, scores    # (B, L_final), (B,)
 
     def generate_beam(
             self,
@@ -197,7 +236,79 @@ class SequenceGenerator:
             raise ValueError("max_length must be >= input sequence length")
         
         # TODO: Implement beam search
-        raise NotImplementedError # Remove once implemented
+        B, K = x.size(0), beam_width      # B = batch size, K = beam width
+        eos_id = self.tokenizer.eos_id
+
+        # =====================================================================
+        # STEP 0: all K beams start from the SAME prompt, so expanding each
+        # beam separately would give K identical copies. Instead, take the
+        # top-K first tokens from a single forward pass.
+        # =====================================================================
+        logits = self.score_fn(x)                                        # (B, V)
+        logits = self._apply_repeat_penalty(logits, x, repeat_penalty)
+        log_probs = torch.log_softmax(logits / temperature, dim=-1)      # (B, V)
+        V = log_probs.size(-1)                                           # vocabulary size
+
+        # The K most probable first tokens and their log-probs become the
+        # initial beam scores. Both are (B, K).
+        scores, next_tokens = log_probs.topk(K, dim=-1)
+
+        # Replicate the prompt K times along a new beam axis (expand makes a view,
+        # no memory copy), then append each beam's first token.
+        x = x.unsqueeze(1).expand(-1, K, -1)                             # (B, K, L)
+        x = torch.cat([x, next_tokens.unsqueeze(-1)], dim=-1)            # (B, K, L+1)
+
+        # finished[b, k] = True if beam k of batch item b already ended with EOS.
+        finished = next_tokens == eos_id                                 # (B, K)
+
+        # =====================================================================
+        # STEPS 1..: expand every beam, rank all candidates, keep the best K.
+        # =====================================================================
+        for _ in range(self.max_length - x.size(2)):
+
+            # Early stopping: every beam of every batch item has ended.
+            if finished.all():
+                break
+
+            # 1) score_fn only accepts (B, L), so score each beam separately. x[:, k, :] is the k-th hypothesis of every batch item -> (B, L)
+            step_logits = torch.stack([self.score_fn(x[:, k, :]) for k in range(K)], dim=1) # (B, K, V)
+
+            # 2) The repeat penalty already supports (B, K, V) logits with (B, K, L) sequences.
+            step_logits = self._apply_repeat_penalty(step_logits, x, repeat_penalty)
+            step_lp = torch.log_softmax(step_logits / temperature, dim=-1)   # (B, K, V)
+
+            # 3) Finished beams must not grow. If they expanded normally, they would add negative log-probs and unfairly lose to live beams. Give each
+            #    one a single legal continuation: EOS at cost 0 (log 1 = 0), and -inf for everything else. Their score stays frozen but they still compete in the ranking.
+            frozen = torch.full_like(step_lp, float('-inf'))             # (B, K, V)
+            frozen[..., eos_id] = 0.0
+            step_lp = torch.where(finished.unsqueeze(-1), frozen, step_lp)
+
+            # 4) Candidate score = beam's running score + log-prob of the new token: cum[b, k, v] = scores[b, k] + log P(v | beam k). Flatten beams and vocab so topk compares ALL K*V candidates jointly.
+            cum = (scores.unsqueeze(-1) + step_lp).view(B, K * V)        # (B, K*V)
+
+            # 5) Keep the K best candidates overall (topk returns them sorted).
+            scores, idx = cum.topk(K, dim=-1)  # (B, K) each
+
+            # 6) Decode the flat index: idx = beam * V + token.
+            beam_idx    = idx // V  # parent beam of each winner
+            next_tokens = idx % V # token appended to it
+
+            # 7) Reorder history so each new beam copies its parent's tokens. gather along the beam axis; expand beam_idx across the sequence axis.
+            x = x.gather(1, beam_idx.unsqueeze(-1).expand(-1, -1, x.size(2)))
+            finished = finished.gather(1, beam_idx) # inherit parent's flag
+
+            # 8) Append the chosen tokens and update the finished flags.
+            x = torch.cat([x, next_tokens.unsqueeze(-1)], dim=-1)        # (B, K, L+1)
+            finished = finished | (next_tokens == eos_id)
+
+        # ---------- Final ordering ----------
+        # The spec says each beam set must be sorted by score, best first.
+        # topk already did this, but sorting explicitly guards against edge cases.
+        scores, order = scores.sort(dim=-1, descending=True)
+        x = x.gather(1, order.unsqueeze(-1).expand(-1, -1, x.size(2)))
+
+        return x, scores    # (B, K, L_final), (B, K). Here we have K hypotheses per audio clip, and the next stage (recognize in asr_trainer.py) picks one.
+
 
     def generate_sample(
             self,

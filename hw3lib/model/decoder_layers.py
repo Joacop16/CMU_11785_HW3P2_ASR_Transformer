@@ -55,10 +55,10 @@ class CrossAttentionDecoderLayer(nn.Module):
             qk_norm  (bool): Whether to normalize the queries and keys before scoring.
         '''
         super().__init__()
-        # TODO: Implement __init__
-
-        # TODO: Initialize the sublayers  
-        raise NotImplementedError # Remove once implemented
+        # TODO (SOLVED): Implement __init__
+        self.self_attn = SelfAttentionLayer(d_model, num_heads, dropout, norm_type, rope, qk_norm)
+        self.cross_attn = CrossAttentionLayer(d_model, num_heads, dropout, norm_type, qk_norm)
+        self.ffn = FeedForwardLayer(d_model, d_ff, dropout, norm_type, ffn_type)
 
     def forward(self, x: torch.Tensor, enc_output: torch.Tensor, dec_key_padding_mask: Optional[torch.Tensor] = None, enc_key_padding_mask: Optional[torch.Tensor] = None, attn_mask: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         '''
@@ -74,9 +74,12 @@ class CrossAttentionDecoderLayer(nn.Module):
             self_attn_weights (torch.Tensor): The attention weights. shape: (batch_size, dec_seq_len, dec_seq_len)
             cross_attn_weights (torch.Tensor): The attention weights. shape: (batch_size, dec_seq_len, enc_seq_len)
         '''
-        # TODO: Implement forward: Follow the figure in the writeup
+        # TODO (SOLVED): Implement forward: Follow the figure in the writeup
+        x, self_attn_weights = self.self_attn(x, dec_key_padding_mask, attn_mask)
+        x, cross_attn_weights = self.cross_attn(x, enc_output, enc_key_padding_mask)
+        x = self.ffn(x)
 
+        # TODO (SOLVED): Return the output tensor and attention weights    
+        return x, self_attn_weights, cross_attn_weights
 
-        # TODO: Return the output tensor and attention weights    
-        raise NotImplementedError # Remove once implemented
 ## -------------------------------------------------------------------------------------------------    

@@ -4,6 +4,7 @@ import random
 from typing import Tuple, Optional, Literal
 from .masks import PadMask, CausalMask
 from .positional_encoding import PositionalEncoding
+from .positional_encoding import RotaryPositionalEncoding
 from .decoder_layers import CrossAttentionDecoderLayer
 from .encoder_layers import SelfAttentionEncoderLayer
 from .speech_embedding import SpeechEmbedding
@@ -116,40 +117,40 @@ class EncoderDecoderTransformer(nn.Module):
         self.encoder_pos_encoding = encoder_pos_encoding
         self.decoder_pos_encoding = decoder_pos_encoding
 
-        # TODO: Create the rotary embeddings, one per stack, or None where the stack
+        # TODO (SOLVED): Create the rotary embeddings, one per stack, or None where the stack
         # does not use them. Each stack rotates over its own head dimension, which is
         # d_model // num_heads for that stack, and every layer in a stack must share
         # the same object rather than building its own.
-        self.encoder_rope = NotImplementedError
-        self.decoder_rope = NotImplementedError
+        enc_head_dim = d_model // num_encoder_heads
+        dec_head_dim = d_model // num_decoder_heads
+        self.encoder_rope = RotaryPositionalEncoding(enc_head_dim, self.max_len) if encoder_pos_encoding == 'rope' else None
+        self.decoder_rope = RotaryPositionalEncoding(dec_head_dim, self.max_len) if encoder_pos_encoding == 'rope' else None
 
-        # TODO: Implement __init__:
         # create encoder/decoder stacks, embeddings, positional encoding, dropout, norms, and final linear layer
         # Pass norm_type, ffn_type, qk_norm and the rotary embeddings down to the layers
-        self.enc_layers = NotImplementedError
-        self.dec_layers = NotImplementedError
+        self.enc_layers = nn.ModuleList([SelfAttentionEncoderLayer(d_model, num_encoder_heads, d_ff_encoder, dropout, norm_type, ffn_type, self.encoder_rope, qk_norm) for _ in range(num_encoder_layers)])
+        self.dec_layers = nn.ModuleList([CrossAttentionDecoderLayer(d_model, num_decoder_heads, d_ff_decoder, dropout, norm_type, ffn_type, self.decoder_rope, qk_norm) for _ in range(num_decoder_layers)])
+        self.source_embedding = SpeechEmbedding(input_dim, d_model, time_reduction, reduction_method, dropout)  
+        self.target_embedding = nn.Embedding(num_classes, d_model)
 
-        self.source_embedding = NotImplementedError
-        self.target_embedding = NotImplementedError
         # Only needed if either stack uses 'sinusoidal'
-        self.positional_encoding = NotImplementedError
-        self.final_linear = NotImplementedError
-        self.dropout = NotImplementedError
-        self.encoder_norm = NotImplementedError
-        self.decoder_norm = NotImplementedError
+        needs_sin = 'sinusoidal' in (encoder_pos_encoding, decoder_pos_encoding)
+        self.positional_encoding = PositionalEncoding(d_model, max_len) if needs_sin else None
+        self.final_linear = nn.Linear(d_model, num_classes)
+        self.dropout      = nn.Dropout(dropout)
+        self.encoder_norm = nn.LayerNorm(d_model)
+        self.decoder_norm = nn.LayerNorm(d_model)
 
-        # TODO: Create the CTC head
+
+        # TODO (SOLVED): Create the CTC head
         # Use nn.Sequential to create the CTC head
         # CTC head should project the final encoder output from the d_model space to the num_classes space
         # To be compatible with CTCLoss, a log_softmax to the output (See. nn.LogSoftmax)
-        self.ctc_head            = NotImplementedError # CTC head
-
+        self.ctc_head = nn.Sequential(nn.Linear(d_model, num_classes), nn.LogSoftmax(dim=-1))
 
         # Weight tying if enabled (extra form of regularization, read more about it)
         if weight_tying:
             self.target_embedding.weight = self.final_linear.weight
-
-        raise NotImplementedError # Remove once implemented
 
     def encode(self, padded_sources: torch.Tensor, source_lengths: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, dict, dict]:
         '''
@@ -166,34 +167,38 @@ class EncoderDecoderTransformer(nn.Module):
                         Required for CTC loss computation
         '''
 
-        # TODO: Implement encode
-
         # TODO: Apply source embedding, positional encoding, and dropout
         # Add the sinusoidal encoding here only when encoder_pos_encoding is 'sinusoidal'.
         # Rotary embeddings are applied inside the attention layers, not here, and 'none'
         # adds nothing. 'none' is worth trying with an LSTM based speech embedding, which
         # can capture the positional information on its own.
-        x_enc, x_enc_lengths = NotImplementedError, NotImplementedError
+        x_enc, x_enc_lengths = self.source_embedding(padded_sources, source_lengths)
+        if self.encoder_pos_encoding == 'sinusoidal': x_enc = self.positional_encoding(x_enc)
+        x_enc = self.dropout(x_enc)
 
-        # TODO: Create source padding mask on the same device as the input
-        pad_mask_src = NotImplementedError
+        # TODO (SOLVED): Create source padding mask on the same device as the input
+        pad_mask_src = PadMask(padded_input=x_enc, input_lengths=x_enc_lengths).to(x_enc.device)
 
-        # TODO: Pass through encoder layers and save attention
+        # TODO (SOLVED): Pass through encoder layers and save attention
         running_att = {}
         for i in range(self.num_encoder_layers):
             # Optionally apply LayerDrop during training (More regularization!)
             if self.training and self.layer_drop_rate > 0 and random.random() < self.layer_drop_rate:
                 continue
  
-            x_enc, attention = NotImplementedError, NotImplementedError
+            x_enc, attention = self.enc_layers[i](x_enc, pad_mask_src)
             running_att[f'layer{i+1}_enc_self'] = attention
 
-        # TODO: final normalization and CTC projection
-        x_enc = NotImplementedError
-        ctc_logits = NotImplementedError
 
-        # TODO: Return the encoded representation, padding mask, running attention weights, and CTC inputs (see docstring)
-        raise NotImplementedError
+        # TODO (SOLVED): final normalization and CTC projection
+        x_enc = self.encoder_norm(x_enc)
+        ctc_logits = self.ctc_head(x_enc)
+
+        # TODO (SOLVED): Return the encoded representation, padding mask, running attention weights, and CTC inputs (see docstring)
+        ctc_inputs = {'log_probs': ctc_logits.transpose(0, 1),  # CTCLoss wants (T, B, C)
+                    'lengths':   x_enc_lengths}
+        return x_enc, pad_mask_src, running_att, ctc_inputs
+
 
     def decode(
         self, 
@@ -213,39 +218,42 @@ class EncoderDecoderTransformer(nn.Module):
             seq_out: The output sequence. shape: (batch_size, tgt_len, num_classes)
             running_att: Dictionary containing decoder attention weights
         '''
-        # TODO: Implement decode
 
-        # TODO: Create target padding mask on the same device as the input
+        # TODO (SOLVED): Create target padding mask on the same device as the input
         pad_mask_tgt = None
         if target_lengths is not None:
-            pad_mask_tgt = NotImplementedError
-
+            pad_mask_tgt = PadMask(padded_input=padded_targets, input_lengths=target_lengths).to(padded_targets.device)
+    
         if pad_mask_tgt is None and self.training:
             warnings.warn("pad_mask_tgt is None, unless you are using the decoder as a standalone model or doing inference, you should provide target_lengths")
 
-        # TODO: Create causal mask on the same device as the input
-        causal_mask = NotImplementedError
+        # TODO (SOLVED): Create causal mask on the same device as the input
+        causal_mask = CausalMask(padded_input=padded_targets).to(padded_targets.device)
 
-        # TODO: Apply target embedding, positional encoding, and dropout
+        # TODO (SOLVED): Apply target embedding, positional encoding, and dropout
         # As in encode, add the sinusoidal encoding here only when decoder_pos_encoding
         # is 'sinusoidal'. Rotary embeddings are applied inside the attention layers.
-        x_dec = NotImplementedError
+        x_dec = self.target_embedding(padded_targets)
+        if self.decoder_pos_encoding == 'sinusoidal':
+            x_dec = self.positional_encoding(x_dec)
+        x_dec = self.dropout(x_dec)
 
-        # TODO: Pass through decoder layers and save attention
+        # TODO (SOLVED): Pass through decoder layers and save attention
         running_att = {}
         for i in range(self.num_decoder_layers):
             if self.training and self.layer_drop_rate > 0 and random.random() < self.layer_drop_rate:
                 continue
  
-            x_dec, self_attn, cross_attn = NotImplementedError, NotImplementedError, NotImplementedError
+            x_dec, self_attn, cross_attn = self.dec_layers[i](x_dec, encoder_output, pad_mask_tgt, pad_mask_src, causal_mask)   # verify order in the layer docstring
             running_att[f'layer{i+1}_dec_self'] = self_attn
             running_att[f'layer{i+1}_dec_cross'] = cross_attn
 
-        # TODO: final normalization and projection
-        seq_out = NotImplementedError
+        # TODO (SOLVED): final normalization and projection
+        x_dec = self.decoder_norm(x_dec)
+        seq_out = self.final_linear(x_dec)
 
-        # TODO: Return the output sequence and running attention weights
-        raise NotImplementedError
+        # TODO (SOLVED): Return the output sequence and running attention weights
+        return seq_out, running_att
 
     def forward(
         self,
@@ -277,17 +285,15 @@ class EncoderDecoderTransformer(nn.Module):
         if self.training and source_lengths is None:
             raise ValueError("source_lengths must be provided during training")
         
-        # TODO: Implement forward
-
-        # TODO: run encoder then decoder
-        encoder_output, pad_mask_src, enc_running_att, ctc_inputs = NotImplementedError, NotImplementedError, NotImplementedError, NotImplementedError
-        seq_out, dec_running_att = NotImplementedError, NotImplementedError
+        # TODO (SOLVED): run encoder then decoder
+        encoder_output, pad_mask_src, enc_running_att, ctc_inputs = self.encode(padded_sources, source_lengths)
+        seq_out, dec_running_att = self.decode(padded_targets, encoder_output, target_lengths, pad_mask_src)
         
         # Combine attention dictionaries
         running_att = {**enc_running_att, **dec_running_att}
         
-        # TODO: Return the output sequence, running attention weights, and CTC inputs (see docstring)
-        raise NotImplementedError
+        # TODO (SOLVED): Return the output sequence, running attention weights, and CTC inputs (see docstring)
+        return seq_out, running_att, ctc_inputs 
 
     def score(self, batch_prompts: torch.Tensor, encoder_output: torch.Tensor, pad_mask_src: torch.Tensor) -> torch.Tensor:
         '''
@@ -302,7 +308,7 @@ class EncoderDecoderTransformer(nn.Module):
         if self.training:
             raise ValueError("score method is not supported during training")
 
-        # TODO: Use decode function with no target lengths (no padding mask for targets)
+        # TODO (SOLVED): Use decode function with no target lengths (no padding mask for targets)
         seq_out, _ = self.decode(batch_prompts, encoder_output, None, pad_mask_src)
         
         # Return only the last token's logits
