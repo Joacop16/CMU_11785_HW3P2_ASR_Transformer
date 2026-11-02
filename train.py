@@ -41,9 +41,9 @@ from hw3lib.model import (
 )
 from hw3lib.utils import (
     create_scheduler,
-    create_optimizer,
-    plot_lr_schedule
+    create_optimizer
 )
+
 from hw3lib.trainers import (
     ASRTrainer,
     ProgressiveTrainer
@@ -175,7 +175,7 @@ trainer = ASRTrainer(
     model=model,
     tokenizer=Tokenizer,
     config=config,
-    run_name="add_run_name",
+    run_name=config["Name"],
     config_file="config.yaml",
     device=device
 )
@@ -185,19 +185,12 @@ trainer.optimizer = create_optimizer(
     opt_config=config['optimizer']
 )
 
-test_scheduler = create_scheduler(
-    optimizer=trainer.optimizer,
-    scheduler_config=config['scheduler'],
-    train_loader=train_loader,
-    gradient_accumulation_steps=config['training']['gradient_accumulation_steps']
-)
-
-plot_lr_schedule(
-    scheduler=test_scheduler,
-    num_epochs=20,
-    train_loader=train_loader,
-    gradient_accumulation_steps=config['training']['gradient_accumulation_steps']
-)
+# test_scheduler = create_scheduler(
+#     optimizer=trainer.optimizer,
+#     scheduler_config=config['scheduler'],
+#     train_loader=train_loader,
+#     gradient_accumulation_steps=config['training']['gradient_accumulation_steps']
+# )
 
 trainer.scheduler = create_scheduler(
     optimizer=trainer.optimizer,
@@ -206,7 +199,7 @@ trainer.scheduler = create_scheduler(
     gradient_accumulation_steps=config['training']['gradient_accumulation_steps']
 )
 
-trainer.train(train_loader, val_loader, epochs=10)
+trainer.train(train_loader, val_loader, epochs=config['scheduler']['cosine']['T_max'] + config['scheduler']['warmup']['epochs'])
 
 # Kaggle submission
 

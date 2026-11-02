@@ -1,5 +1,5 @@
 
-Name                      : "Enter-Name-Here"
+Name                      : "Run 1"
 
 ###### Tokenization ------------------------------------------------------------
 tokenization:
@@ -12,18 +12,18 @@ tokenization:
 
 ###### Dataset -----------------------------------------------------------------
 data:
-  root                 : "SET_YOUR_ROOT_PATH"  # TODO: Set the root path of your data
+  root                 : "/local/hw3p2-data/hw3p2_data"  # TODO: Set the root path of your data
   train_partition      : "train-clean-100"  # paired speech and text, for training
   val_partition        : "dev-clean"        # paired speech and text, for validation
   test_partition       : "test-clean"       # speech only, no transcripts
   subset               : 1.0                # Load a subset of the data (for debugging, testing, etc
-  batch_size           : 16           #
-  NUM_WORKERS          : 2            # Set to 0 for CPU
+  batch_size           : 32           #
+  NUM_WORKERS          : 4            # Set to 0 for CPU
   norm                 : 'global_mvn' # ['global_mvn', 'cepstral', 'none']
   num_feats            : 80
 
   ###### SpecAugment ---------------------------------------------------------------
-  specaug                   : False  # Set to True if you want to use SpecAugment
+  specaug                   : True  # Set to True if you want to use SpecAugment
   specaug_conf:
     apply_freq_mask         : True
     freq_mask_width_range   : 5
@@ -40,13 +40,13 @@ model: # Encoder-Decoder Transformer (HW3P2)
   reduction_method: 'conv'   # The source_embedding reduction method ['lstm', 'conv', 'both']
 
   # Architecture parameters
-  d_model: 256           # Model dimension
-  num_encoder_layers: 2  # Number of encoder layers
-  num_decoder_layers: 2  # Number of decoder layers
-  num_encoder_heads: 4   # Number of encoder attention heads
-  num_decoder_heads: 4   # Number of decoder attention heads
-  d_ff_encoder: 1024     # Feed-forward dimension for encoder
-  d_ff_decoder: 1024     # Feed-forward dimension for decoder
+  d_model: 384          # Model dimension
+  num_encoder_layers: 6  # Number of encoder layers
+  num_decoder_layers: 3  # Number of decoder layers
+  num_encoder_heads: 6   # Number of encoder attention heads
+  num_decoder_heads: 6   # Number of decoder attention heads
+  d_ff_encoder: 1536     # Feed-forward dimension for encoder
+  d_ff_decoder: 1536     # Feed-forward dimension for decoder
   encoder_pos_encoding: 'rope'  # How the encoder receives position ['rope', 'sinusoidal', 'none']
   decoder_pos_encoding: 'rope'  # How the decoder receives position ['rope', 'sinusoidal', 'none']
   norm_type: 'rmsnorm'          # Normalization ['rmsnorm', 'layernorm']
@@ -54,29 +54,29 @@ model: # Encoder-Decoder Transformer (HW3P2)
   qk_norm: False                # Normalize queries and keys before scoring
 
   # Common parameters
-  dropout: 0.0          # Dropout rate
+  dropout: 0.1          # Dropout rate
   layer_drop_rate: 0.0  # Layer dropout rate
-  weight_tying: False   # Whether to use weight tying
+  weight_tying: True   # Whether to use weight tying
 
 ###### Common Training Parameters ------------------------------------------------
 training:
   use_wandb                   : True   # Toggle wandb logging
   wandb_run_id                : "none" # Run ID from the run's URL, not its name. "none" starts fresh
   gradient_accumulation_steps : 1
-  wandb_project               : "Set-Project-Name-Here" # wandb project to log to
+  wandb_project               : "HW3P2" # wandb project to log to
 
 ###### Loss ----------------------------------------------------------------------
 loss: # Just good ol' CrossEntropy
-  label_smoothing: 0.0
-  ctc_weight: 0.2
+  label_smoothing: 0.1
+  ctc_weight: 0.3
 
 ###### Optimizer -----------------------------------------------------------------
 optimizer:
   name: "adamw" # Options: sgd, adam, adamw
-  lr: 0.0004    # Base learning rate
+  lr: 0.0005    # Base learning rate
 
   # Common parameters
-  weight_decay: 0.000001
+  weight_decay: 0.01
 
   # Parameter groups
   # You can add more param groups as you want and set their learning rates and patterns
@@ -114,7 +114,7 @@ optimizer:
 
   # AdamW specific parameters
   adamw:
-    betas: [0.9, 0.999]
+    betas: [0.9, 0.98]
     eps: 1.0e-8
     amsgrad: False
 
@@ -135,7 +135,7 @@ scheduler:
 
   # CosineAnnealingLR specific parameters
   cosine:
-    T_max: 15  # Maximum number of iterations
+    T_max: 35  # Maximum number of iterations
     eta_min: 0.0000001  # Minimum learning rate
     last_epoch: -1
 
