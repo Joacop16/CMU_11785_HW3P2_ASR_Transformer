@@ -205,7 +205,26 @@ trainer.scheduler = create_scheduler(
     gradient_accumulation_steps=config['training']['gradient_accumulation_steps']
 )
 
-trainer.train(train_loader, val_loader, epochs=config['scheduler']['cosine']['T_max'] + config['scheduler']['warmup']['epochs'])
+ckpt = f"expts/{config['Name']}/checkpoints/checkpoint-last-epoch-model.pth"
+resume = os.path.isfile(ckpt)
+
+if not resume:
+    config['training']['wandb_run_id'] = "none"   # fresh run, new W&B run
+print("=" * 50)
+print("RESUMING from checkpoint" if resume else "NO CHECKPOINT FOUND -> starting from scratch")
+print("=" * 50)
+
+total_epochs = config['scheduler']['cosine']['T_max'] + config['scheduler']['warmup']['epochs']
+
+if resume:
+    trainer.load_checkpoint(ckpt)
+
+remaining = total_epochs - trainer.current_epoch   # equals total_epochs when current_epoch is 0
+print(f"Starting at epoch {trainer.current_epoch}; training {remaining} more to reach {total_epochs}")
+
+trainer.train(train_loader, val_loader, epochs=remaining)
+
+trainer.load_checkpoint(trainer.best_model_path)    # use the best epoch for inference
 
 # Kaggle submission
 
@@ -229,7 +248,7 @@ recognition_config = {
     'num_batches': None,
     'temperature': 1.0,
     'repeat_penalty': 1.0,
-    'beam_width': 1, # Beam width of 1 reverts to greedy
+    'beam_width': 5, # Beam width of 1 reverts to greedy
 }
 
 # Recognize with the config above
