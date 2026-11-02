@@ -43,8 +43,8 @@ model: # Encoder-Decoder Transformer (HW3P2)
   d_model: 384          # Model dimension
   num_encoder_layers: 6  # Number of encoder layers
   num_decoder_layers: 3  # Number of decoder layers
-  num_encoder_heads: 6   # Number of encoder attention heads
-  num_decoder_heads: 6   # Number of decoder attention heads
+  num_encoder_heads: 5   # Number of encoder attention heads
+  num_decoder_heads: 5   # Number of decoder attention heads
   d_ff_encoder: 1536     # Feed-forward dimension for encoder
   d_ff_decoder: 1536     # Feed-forward dimension for decoder
   encoder_pos_encoding: 'rope'  # How the encoder receives position ['rope', 'sinusoidal', 'none']
