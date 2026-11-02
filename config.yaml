@@ -17,7 +17,7 @@ data:
   val_partition        : "dev-clean"        # paired speech and text, for validation
   test_partition       : "test-clean"       # speech only, no transcripts
   subset               : 1.0                # Load a subset of the data (for debugging, testing, etc
-  batch_size           : 32           #
+  batch_size           : 16           #
   NUM_WORKERS          : 4            # Set to 0 for CPU
   norm                 : 'global_mvn' # ['global_mvn', 'cepstral', 'none']
   num_feats            : 80
@@ -62,7 +62,7 @@ model: # Encoder-Decoder Transformer (HW3P2)
 training:
   use_wandb                   : True   # Toggle wandb logging
   wandb_run_id                : "none" # Run ID from the run's URL, not its name. "none" starts fresh
-  gradient_accumulation_steps : 1
+  gradient_accumulation_steps : 2
   wandb_project               : "HW3P2" # wandb project to log to
 
 ###### Loss ----------------------------------------------------------------------
