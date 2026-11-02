@@ -1,5 +1,5 @@
 #!/bin/bash -l
-#SBATCH --job-name=ddpm_baseline
+#SBATCH --job-name=HW3P2
 #SBATCH --clusters=gpu
 #SBATCH --partition=jmendoza-arenas
 #SBATCH --nodes=1
@@ -10,7 +10,7 @@
 #SBATCH --time=3-00:00:00
 #SBATCH --mail-user=jop204@pitt.edu
 #SBATCH --mail-type=FAIL,END
-#SBATCH --output=/ix1/jmendoza-arenas/jop204/CMU_Diffusion_Project/logs/%x-%j.out
+#SBATCH --output=/ix1/jmendoza-arenas/jop204/CMU_Intro_Deep_Learning_HWs/HW3P2/logs/%x-%j.out
 
 # Usage (from the project folder, on the login node):
 #   mkdir -p logs

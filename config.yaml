@@ -40,13 +40,13 @@ model: # Encoder-Decoder Transformer (HW3P2)
   reduction_method: 'conv'   # The source_embedding reduction method ['lstm', 'conv', 'both']
 
   # Architecture parameters
-  d_model: 384          # Model dimension
-  num_encoder_layers: 6  # Number of encoder layers
+  d_model: 256          # Model dimension
+  num_encoder_layers: 8  # Number of encoder layers
   num_decoder_layers: 3  # Number of decoder layers
-  num_encoder_heads: 5   # Number of encoder attention heads
-  num_decoder_heads: 5   # Number of decoder attention heads
-  d_ff_encoder: 1536     # Feed-forward dimension for encoder
-  d_ff_decoder: 1536     # Feed-forward dimension for decoder
+  num_encoder_heads: 4   # Number of encoder attention heads
+  num_decoder_heads: 4   # Number of decoder attention heads
+  d_ff_encoder: 1024     # Feed-forward dimension for encoder
+  d_ff_decoder: 1024     # Feed-forward dimension for decoder
   encoder_pos_encoding: 'rope'  # How the encoder receives position ['rope', 'sinusoidal', 'none']
   decoder_pos_encoding: 'rope'  # How the decoder receives position ['rope', 'sinusoidal', 'none']
   norm_type: 'rmsnorm'          # Normalization ['rmsnorm', 'layernorm']

@@ -14,12 +14,18 @@ import kaggle
 api = kaggle.api  # Already authenticated on import
 api.competitions_list_cli()
 
-api.dataset_download_files(
-    "cmu11785/f26-hw3p2-data",
-    path=f"{os.environ['LOCAL']}",
-    unzip=True
-)
+data_dir = os.path.join(os.environ['LOCAL'], "hw3p2-data", "hw3p2_data")
+needed = ["train-clean-100", "dev-clean", "test-clean"]
 
+if not all(os.path.isdir(os.path.join(data_dir, d)) for d in needed):
+    api.dataset_download_files(
+        "cmu11785/f26-hw3p2-data",
+        path=os.environ['LOCAL'],
+        unzip=True
+    )
+else:
+    print("Dataset already in $LOCAL, skipping download")
+    
 print(os.getcwd())
 
 import os
