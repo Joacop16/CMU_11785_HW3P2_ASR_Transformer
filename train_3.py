@@ -67,7 +67,7 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 
 # Config
 
-with open('config.yaml', 'r') as file:
+with open('config_3.yaml', 'r') as file:
     config = yaml.safe_load(file)
 
 # Tokenizer

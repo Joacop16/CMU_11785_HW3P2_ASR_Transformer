@@ -1,5 +1,5 @@
 #!/bin/bash -l
-#SBATCH --job-name=HW3P2
+#SBATCH --job-name=HW3P2_train3
 #SBATCH --clusters=gpu
 #SBATCH --partition=jmendoza-arenas
 #SBATCH --nodes=1
@@ -31,6 +31,6 @@ unset WORLD_SIZE                   # train.py must run as a single process
 
 cd $PROJ
 
-python train.py
+python train_3.py
 
 echo "End: $(date)"
