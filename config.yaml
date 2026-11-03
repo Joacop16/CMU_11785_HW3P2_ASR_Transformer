@@ -1,5 +1,5 @@
 
-Name                      : "Run 1"
+Name                      : "Run 2"
 
 ###### Tokenization ------------------------------------------------------------
 tokenization:
@@ -26,10 +26,10 @@ data:
   specaug                   : True  # Set to True if you want to use SpecAugment
   specaug_conf:
     apply_freq_mask         : True
-    freq_mask_width_range   : 5
+    freq_mask_width_range   : 27
     num_freq_mask           : 2
     apply_time_mask         : True
-    time_mask_width_range   : 40
+    time_mask_width_range   : 100
     num_time_mask           : 2
 
 ###### Network Specs -------------------------------------------------------------
@@ -41,8 +41,8 @@ model: # Encoder-Decoder Transformer (HW3P2)
 
   # Architecture parameters
   d_model: 256          # Model dimension
-  num_encoder_layers: 8  # Number of encoder layers
-  num_decoder_layers: 3  # Number of decoder layers
+  num_encoder_layers: 12  # Number of encoder layers
+  num_decoder_layers: 6  # Number of decoder layers
   num_encoder_heads: 4   # Number of encoder attention heads
   num_decoder_heads: 4   # Number of decoder attention heads
   d_ff_encoder: 1024     # Feed-forward dimension for encoder
@@ -51,7 +51,7 @@ model: # Encoder-Decoder Transformer (HW3P2)
   decoder_pos_encoding: 'rope'  # How the decoder receives position ['rope', 'sinusoidal', 'none']
   norm_type: 'rmsnorm'          # Normalization ['rmsnorm', 'layernorm']
   ffn_type: 'swiglu'            # Feed-forward network ['swiglu', 'gelu']
-  qk_norm: False                # Normalize queries and keys before scoring
+  qk_norm: True                # Normalize queries and keys before scoring
 
   # Common parameters
   dropout: 0.1          # Dropout rate
@@ -61,7 +61,7 @@ model: # Encoder-Decoder Transformer (HW3P2)
 ###### Common Training Parameters ------------------------------------------------
 training:
   use_wandb                   : True   # Toggle wandb logging
-  wandb_run_id                : "z1x98qf8" # Run ID from the run's URL, not its name. "none" starts fresh
+  wandb_run_id                : "none" # Run ID from the run's URL, not its name. "none" starts fresh
   gradient_accumulation_steps : 2
   wandb_project               : "HW3P2" # wandb project to log to
 
@@ -135,7 +135,7 @@ scheduler:
 
   # CosineAnnealingLR specific parameters
   cosine:
-    T_max: 35  # Maximum number of iterations
+    T_max: 15  # Maximum number of iterations
     eta_min: 0.0000001  # Minimum learning rate
     last_epoch: -1
 

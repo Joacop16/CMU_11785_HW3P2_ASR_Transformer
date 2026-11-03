@@ -147,6 +147,8 @@ class ASRTrainer(BaseTrainer):
             # Only update weights after accumulating enough gradients
             if (i + 1) % self.config['training']['gradient_accumulation_steps'] == 0:
                 old_scale = self.scaler.get_scale()
+                self.scaler.unscale_(self.optimizer)                              # new
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)      # new
                 self.scaler.step(self.optimizer)
                 self.scaler.update()
 
@@ -179,6 +181,8 @@ class ASRTrainer(BaseTrainer):
         # Handle remaining gradients
         if (len(dataloader) % self.config['training']['gradient_accumulation_steps']) != 0:
             old_scale = self.scaler.get_scale()
+            self.scaler.unscale_(self.optimizer)                              # new
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)      # new
             self.scaler.step(self.optimizer)
             self.scaler.update()
 
