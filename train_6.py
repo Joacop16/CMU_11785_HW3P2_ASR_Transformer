@@ -14,23 +14,23 @@ import kaggle
 api = kaggle.api  # Already authenticated on import
 api.competitions_list_cli()
 
-data_dir = os.path.join(os.environ['LOCAL'], "hw3p2-data", "hw3p2_data")
+data_dir = os.path.join("/ix1/jmendoza-arenas/jop204/", "hw3p2-data", "hw3p2_data")
 needed = ["train-clean-100", "dev-clean", "test-clean"]
 
 if not all(os.path.isdir(os.path.join(data_dir, d)) for d in needed):
     api.dataset_download_files(
         "cmu11785/f26-hw3p2-data",
-        path=os.environ['LOCAL'],
+        path="/ix1/jmendoza-arenas/jop204/",
         unzip=True
     )
 else:
-    print("Dataset already in $LOCAL, skipping download")
+    print("Dataset already in /ix1/jmendoza-arenas/jop204/, skipping download")
     
 print(os.getcwd())
 
 import os
 
-data_path = "/local/hw3p2-data/hw3p2_data" # this is the path of the dataset on your node
+data_path = "/ix1/jmendoza-arenas/jop204/hw3p2-data/hw3p2_data" # this is the path of the dataset on your node
 # data_path = "hw3p2-data/hw3p2_data" # MSI
 
 print("Files in your hw3p2 dataset:", os.listdir(data_path))
@@ -182,7 +182,7 @@ trainer = ASRTrainer(
     tokenizer=Tokenizer,
     config=config,
     run_name=config["Name"],
-    config_file="config.yaml",
+    config_file="config_6.yaml",
     device=device
 )
 

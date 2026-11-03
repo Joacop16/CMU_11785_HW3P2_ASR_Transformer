@@ -182,7 +182,7 @@ trainer = ASRTrainer(
     tokenizer=Tokenizer,
     config=config,
     run_name=config["Name"],
-    config_file="config.yaml",
+    config_file="config_2.yaml",
     device=device
 )
 
