@@ -70,6 +70,8 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 with open('config.yaml', 'r') as file:
     config = yaml.safe_load(file)
 
+config['data']['root'] = data_path #In case the TA wants to run the code with a specific for the datasets
+
 # Tokenizer
 
 Tokenizer = H3Tokenizer(

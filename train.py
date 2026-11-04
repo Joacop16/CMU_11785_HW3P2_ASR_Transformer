@@ -67,8 +67,10 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 
 # Config
 
-with open('config_2.yaml', 'r') as file:
+with open('config.yaml', 'r') as file:
     config = yaml.safe_load(file)
+
+config['data']['root'] = data_path #In case the TA wants to run the code with a specific for the datasets
 
 # Tokenizer
 
@@ -182,7 +184,7 @@ trainer = ASRTrainer(
     tokenizer=Tokenizer,
     config=config,
     run_name=config["Name"],
-    config_file="config_2.yaml",
+    config_file="config.yaml",
     device=device
 )
 
